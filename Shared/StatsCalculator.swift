@@ -33,6 +33,14 @@ struct StreakInfo: Equatable, Sendable {
     var lastActiveDay: Date?
 }
 
+struct BestDay: Equatable, Sendable {
+    /// Start of the day.
+    var day: Date
+    var focusSeconds: Double
+    /// `focusSeconds` rounded to whole minutes, as shown to the user.
+    var minutes: Int
+}
+
 /// Every stat is computed here from `SessionRecord`s, with no SwiftData, UI or clock access.
 ///
 /// Day rules:
@@ -67,6 +75,14 @@ enum StatsCalculator {
 
     static func day(containing date: Date, calendar: Calendar) -> DateInterval {
         calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: calendar.startOfDay(for: date), duration: 86_400)
+    }
+
+    /// The last `count` days, including today. Rolling windows keep the charts full
+    /// on a Monday or on the 1st, when calendar weeks and months would be nearly empty.
+    static func rollingDays(_ count: Int, endingOn now: Date, calendar: Calendar) -> DateInterval {
+        let today = day(containing: now, calendar: calendar)
+        let start = calendar.date(byAdding: .day, value: -(count - 1), to: today.start) ?? today.start
+        return DateInterval(start: start, end: today.end)
     }
 
     /// Splits `interval` into hour or day buckets and totals each one.
@@ -156,5 +172,27 @@ enum StatsCalculator {
             cursor = earlier
         }
         return StreakInfo(current: current, best: max(best, current), lastActiveDay: days.max())
+    }
+
+    /// The day in the last 7 days (including today) with the most focus.
+    ///
+    /// Best day rules:
+    /// - Focus is split across days like every other stat, so a session crossing midnight
+    ///   counts toward both days.
+    /// - Days are compared by whole minutes, rounded to the nearest minute (halves away from zero),
+    ///   because that is what the user sees.
+    /// - On a tie the more recent day wins.
+    /// - Returns `nil` when the best day rounds to 0 minutes.
+    static func bestDay(_ records: [SessionRecord], endingOn now: Date, calendar: Calendar) -> BestDay? {
+        let window = rollingDays(7, endingOn: now, calendar: calendar)
+        var best: BestDay?
+        for bucket in buckets(records, in: window, by: .day, calendar: calendar) {
+            let minutes = Int((bucket.focusSeconds / 60).rounded())
+            if minutes >= (best?.minutes ?? 0) {
+                best = BestDay(day: bucket.start, focusSeconds: bucket.focusSeconds, minutes: minutes)
+            }
+        }
+        guard let best, best.minutes > 0 else { return nil }
+        return best
     }
 }

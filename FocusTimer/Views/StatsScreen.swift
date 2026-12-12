@@ -27,6 +27,7 @@ struct StatsScreen: View {
         let total = StatsCalculator.focusSeconds(records, in: interval)
         let completed = StatsCalculator.completedSessions(records, in: interval)
         let streak = StatsCalculator.streaks(records, today: now, calendar: calendar)
+        let bestDay = StatsCalculator.bestDay(records, endingOn: now, calendar: calendar)
         let slices = StatsCalculator.projectBreakdown(records, in: interval)
 
         NavigationStack {
@@ -43,6 +44,7 @@ struct StatsScreen: View {
                     summaryTiles(total: total, completed: completed, buckets: buckets, now: now)
                     chartCard(buckets: buckets, unit: unit)
                     streakCard(streak)
+                    bestDayCard(bestDay)
                     projectsCard(slices: slices, total: total)
 
                     NavigationLink {
@@ -84,9 +86,7 @@ struct StatsScreen: View {
     /// The last `count` days, including today. Rolling windows keep the charts full
     /// on a Monday or on the 1st, when calendar weeks and months would be nearly empty.
     static func rollingDays(_ count: Int, endingOn now: Date, calendar: Calendar) -> DateInterval {
-        let today = StatsCalculator.day(containing: now, calendar: calendar)
-        let start = calendar.date(byAdding: .day, value: -(count - 1), to: today.start) ?? today.start
-        return DateInterval(start: start, end: today.end)
+        StatsCalculator.rollingDays(count, endingOn: now, calendar: calendar)
     }
 
     private func summaryTiles(total: Double, completed: Int, buckets: [StatsBucket], now: Date) -> some View {
@@ -189,6 +189,43 @@ struct StatsScreen: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func bestDayCard(_ best: BestDay?) -> some View {
+        Card(title: "Best day · last 7 days") {
+            if let best {
+                let weekday = best.day.formatted(.dateTime.weekday(.wide))
+                let shownSeconds = Double(best.minutes) * 60
+                HStack(spacing: 12) {
+                    Image(systemName: "star.fill")
+                        .font(.title2)
+                        .foregroundStyle(Brand.iris)
+                        .frame(width: 44, height: 44)
+                        .background(Brand.iris.opacity(0.15), in: .circle)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(weekday)
+                            .font(.title3.weight(.semibold))
+                        Text(best.day.formatted(.dateTime.month(.abbreviated).day()))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Text(TimeFormat.duration(shownSeconds))
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Best day this week")
+                .accessibilityValue("\(weekday), \(TimeFormat.spokenDuration(shownSeconds))")
+            } else {
+                Text("No focus time in the last 7 days yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            }
+        }
     }
 
     @ViewBuilder

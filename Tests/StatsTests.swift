@@ -132,4 +132,59 @@ struct StatsTests {
         #expect(summary.goalFraction == 0.5)
         #expect(summary.isSample)
     }
+
+    // MARK: Best day
+
+    @Test func bestDayIsNilForAnEmptyWeek() {
+        let now = date(10, 12)
+        #expect(StatsCalculator.bestDay([], endingOn: now, calendar: calendar) == nil)
+        #expect(StatsCalculator.bestDay([session(date(9, 9), minutes: 0.4)], endingOn: now, calendar: calendar) == nil,
+                "Under half a minute rounds to 0")
+        #expect(StatsCalculator.bestDay([session(date(1, 9), minutes: 60)], endingOn: now, calendar: calendar) == nil,
+                "Day 1 is outside the window")
+    }
+
+    @Test func bestDayTieGoesToTheMoreRecentDay() {
+        let now = date(10, 12)
+        let tie = StatsCalculator.bestDay(
+            [session(date(5, 9), minutes: 25), session(date(8, 14), minutes: 25)],
+            endingOn: now, calendar: calendar
+        )
+        #expect(tie?.day == date(8, 0))
+        #expect(tie?.minutes == 25)
+        #expect(tie?.focusSeconds == 1500)
+
+        // 24.6 minutes rounds to 25, so it ties with day 5 and the later day wins.
+        let roundedTie = StatsCalculator.bestDay(
+            [session(date(5, 9), minutes: 25), session(date(8, 14), minutes: 24.6)],
+            endingOn: now, calendar: calendar
+        )
+        #expect(roundedTie?.day == date(8, 0))
+        #expect(roundedTie?.minutes == 25)
+    }
+
+    @Test func bestDaySplitsSessionsAcrossMidnight() {
+        // 40 minutes on day 6, 20 on day 7; plus 25 more on day 7.
+        let records = [session(date(6, 23, 20), minutes: 60), session(date(7, 9), minutes: 25)]
+        let best = StatsCalculator.bestDay(records, endingOn: date(10, 12), calendar: calendar)
+        #expect(best?.day == date(7, 0))
+        #expect(best?.minutes == 45)
+        #expect(abs((best?.focusSeconds ?? 0) - 2700) < 0.001)
+    }
+
+    @Test func bestDayRespectsTheSevenDayBoundary() {
+        let now = date(10, 12)
+        #expect(StatsCalculator.rollingDays(7, endingOn: now, calendar: calendar)
+                == DateInterval(start: date(4, 0), end: date(11, 0)))
+        let records = [
+            session(date(3, 9), minutes: 120),     // Before the window.
+            session(date(3, 23, 30), minutes: 60), // 30 minutes land on day 4.
+            session(date(4, 9), minutes: 30),
+            session(date(10, 8), minutes: 50),
+        ]
+        let best = StatsCalculator.bestDay(records, endingOn: now, calendar: calendar)
+        #expect(best?.day == date(4, 0))
+        #expect(best?.minutes == 60)
+        #expect(abs((best?.focusSeconds ?? 0) - 3600) < 0.001)
+    }
 }
